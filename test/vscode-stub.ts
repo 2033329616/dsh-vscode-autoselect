@@ -17,14 +17,30 @@ export const workspace = {
   ) => ({ dispose: () => {} }),
 };
 
+// 选区变化监听器注册表（autoSelection 单测用：测试可直接投递选区事件；dispose 时移除）
+export const selectionListeners: ((event: unknown) => void)[] = [];
+
 export const window = {
   showTextDocument: async () => undefined,
   showWarningMessage: async () => undefined,
+  showInformationMessage: async () => undefined,
   createOutputChannel: (_name: string) => ({ appendLine: (_line: string) => {}, dispose: () => {} }),
-  createStatusBarItem: (_alignment: number, _priority: number) => ({ show: () => {}, dispose: () => {} }),
+  createStatusBarItem: (_alignment: number, _priority: number) => ({ show: () => {}, hide: () => {}, dispose: () => {} }),
   registerWebviewViewProvider: (_id: string, _provider: WebviewViewProvider) => ({ dispose: () => {} }),
   // 编辑区标签页：扩展激活时注册序列化器（重载窗口后恢复面板）
   registerWebviewPanelSerializer: (_id: string, _serializer: unknown) => ({ dispose: () => {} }),
+  // 选区变化监听（autoSelection 用）：记录回调供测试投递，dispose 时移除
+  onDidChangeTextEditorSelection: (cb: (event: unknown) => void) => {
+    selectionListeners.push(cb);
+    return {
+      dispose: () => {
+        const i = selectionListeners.indexOf(cb);
+        if (i >= 0) selectionListeners.splice(i, 1);
+      },
+    };
+  },
+  // 活动编辑器（autoSelection 单测可写；默认无）
+  activeTextEditor: undefined as unknown,
 };
 
 export const env = {
@@ -44,6 +60,16 @@ export const commands = {
 };
 
 export const StatusBarAlignment = { Right: 2 };
+
+// Disposable.from（autoSelection 用它聚合返回值；形状以实际读到的成员为准）
+export const Disposable = {
+  from: (...items: { dispose(): void }[]) => ({
+    dispose: () => {
+      for (const item of items) item.dispose();
+    },
+  }),
+};
+
 export const version = 'test';
 export class ThemeColor {
   constructor(public id: string) {}
@@ -60,4 +86,4 @@ export const Uri = {
   }),
 };
 
-export default { workspace, window, env, commands, Uri };
+export default { workspace, window, env, commands, Uri, Disposable };

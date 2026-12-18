@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
     // —— 握手状态 ——
     let bridgeToken = ""; // 父页面下发的握手 token；未握手前为空，不激活任何拦截
     // 桥接包版本（与插件版本统一，随包发布；安装器按「版本不一致或 client.js 内容不一致」强制重装）
-    const BRIDGE_VERSION = "0.5.4";
+    const BRIDGE_VERSION = "0.8.0";
 
     // —— 剪贴板写桥接：VS Code webview 对跨源 iframe 的 navigator.clipboard.writeText 有权限拦截 ——
     // 背景：即使 iframe 声明 allow="clipboard-write"，VS Code（Electron）仍会拒绝写入
@@ -186,11 +186,41 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // —— 下行：把已格式化的 @ 引用插入 DSH 输入框（资源管理器右键「添加到 DSH 对话」） ——
+    // —— 下行：把已格式化的 @ 引用插入 DSH 输入框（资源管理器右键「添加到 DSH 对话」/ 编辑器框选自动添加） ——
     // 引用文本由扩展侧按 DSH 的 @ 语法生成（文件夹带尾斜杠、含空白用成对引号）：
     // 这里只做写入，不再拼 '@' 前缀，避免两处各拼一半导致语法漂移。
     // 为什么从后往前找可编辑元素：DSH 的 composer 固定在页面底部，历史消息里可能还有别的
     // contenteditable；找不到时返回 false（由扩展提示用户），绝不静默失败。
+    //
+    // 替换模式（dsh-auto-selection v5 语义，0.8.0 原生化并入桥接）：
+    // 根因修复经 v4 webview 日志实锤（逆向记录见 dsh-auto-selection/handover.md §4.1）：
+    // 桥接插入的 @ 引用不会变成 chip（data-composer-chip）——DSH 把它装饰成
+    // TextRefNode(data-composer-text-ref) 或保持纯文本，按 chip 元素定位永远落空；
+    // 未经 selectionchange 同步的选区上的同步整体重写会被 Lexical 回滚。
+    // 唯一实测可用的替换路径是「两阶段全选重写」：prefix 恒等于「最后一个引用之前的
+    // 全部内容」，整体重写为 prefix+新引用 ⇔ 只替换最后一个引用、保留之前内容。
+    // 模式判定用时间戳：上次插入后用户手动编辑过 → 追加，绝不覆盖用户输入。
+    const replaceState = {
+      prefix: '',        // 最后一个引用之前的全部内容（不变量）
+      lastEl: null,      // 上次插入的可编辑元素
+      lastInsertTs: 0,   // 上次插入时间戳
+      lastUserEditTs: 0, // 用户最近一次手动编辑时间戳
+      prog: false,       // 程序化写入期间抑制本模块的编辑监听
+      bound: false,      // 编辑监听是否已绑定
+    };
+
+    function bindReplaceModeTracking() {
+      if (replaceState.bound) return;
+      replaceState.bound = true;
+      const onUserInput = (ev) => {
+        if (replaceState.prog) return;
+        if (replaceState.lastEl !== null && ev && ev.target !== replaceState.lastEl) return;
+        replaceState.lastUserEditTs = Date.now();
+      };
+      document.addEventListener('beforeinput', onUserInput, true);
+      document.addEventListener('input', onUserInput, true);
+    }
+
     function insertMentions(mentions) {
       const editables = Array.from(document.querySelectorAll('textarea, [contenteditable="true"]'))
         .filter((el) => isEditableElement(el) && el.isConnected && el.getBoundingClientRect().height > 0);
@@ -212,8 +242,83 @@ window.__ModuleLoader__.load({
           sel.addRange(range);
         }
       }
-      const text = mentions.join(' ') + ' ';
-      return insertTextIntoFocused(el, text);
+      bindReplaceModeTracking();
+      const cur = el.isContentEditable
+        ? (el.textContent !== undefined ? String(el.textContent) : '')
+        : (typeof el.value === 'string' ? el.value : '');
+      const insText = mentions.join(' ') + ' ';
+      const hasPrev = replaceState.lastEl === el && replaceState.lastInsertTs > 0;
+      const doReplace = hasPrev
+        && replaceState.lastUserEditTs < replaceState.lastInsertTs
+        && (cur.length > 0 || replaceState.prefix.length === 0);
+      if (doReplace && el.isContentEditable && cur.startsWith(replaceState.prefix)) {
+        // 两阶段替换：阶段1（本帧）全选 + 设选区；阶段2（150ms 后，Lexical 已经由
+        // selectionchange 同步选区）execCommand insertText 整体重写为 prefix+新引用。
+        // startsWith 校验不通过说明内容与记录脱节 → 落到追加，绝不瞎重写。
+        replaceState.lastEl = el;
+        replaceState.lastInsertTs = Date.now();
+        const replaceRange = document.createRange();
+        replaceRange.selectNodeContents(el);
+        const replaceSel = window.getSelection();
+        if (replaceSel !== null) { replaceSel.removeAllRanges(); replaceSel.addRange(replaceRange); }
+        const doPhase2 = () => {
+          try {
+            if (!el.isConnected) return;
+            const sel2 = window.getSelection();
+            const drift = sel2 === null || sel2.rangeCount === 0 || sel2.isCollapsed
+              || !el.contains(sel2.anchorNode) || !el.contains(sel2.focusNode);
+            if (drift) {
+              console.info('[dsh-auto-sel:v5] phase2 abort: selection drifted');
+              return;
+            }
+            const payload = replaceState.prefix + insText;
+            const before = el.textContent !== undefined ? String(el.textContent) : '';
+            replaceState.prog = true;
+            const cmdOk = insertTextIntoFocused(el, payload);
+            replaceState.prog = false;
+            const afterSync = el.textContent !== undefined ? String(el.textContent) : '';
+            console.info('[dsh-auto-sel:v5] phase2 ' + JSON.stringify({ cmdOk, before, afterSync, payload }));
+            // Lexical 的落地可能是异步的：同步读可能读到旧值，400ms 后复核（排查用）
+            setTimeout(() => {
+              try {
+                if (!el.isConnected) return;
+                console.info('[dsh-auto-sel:v5] phase2+400ms ' + JSON.stringify({ after: el.textContent !== undefined ? String(el.textContent) : '' }));
+              } catch { /* ignore */ }
+            }, 400);
+          } catch (err2) {
+            replaceState.prog = false;
+            console.info('[dsh-auto-sel:v5] phase2 error ' + String(err2));
+          }
+        };
+        setTimeout(doPhase2, 150);
+        console.info('[dsh-auto-sel:v5] phase1 ' + JSON.stringify({ cur, prefix: replaceState.prefix, ins: insText }));
+        return true;
+      }
+      // 同步路径：追加（也是替换的安全回退）；textarea 替换沿用整体重写
+      let ins;
+      let newPrefix;
+      if (doReplace && !el.isContentEditable) {
+        // textarea（非 Lexical）：setSelectionRange 整体重写，同步可靠
+        ins = replaceState.prefix + insText;
+        newPrefix = replaceState.prefix;
+        try { el.setSelectionRange(0, cur.length); } catch (err) { void err; }
+      } else {
+        // 追加；contenteditable 但 prefix 脱节时也安全落到这里
+        const lastCh = cur.length > 0 ? cur.charCodeAt(cur.length - 1) : -1;
+        const sep = (lastCh !== -1 && lastCh !== 32 && lastCh !== 9 && lastCh !== 10 && lastCh !== 13) ? ' ' : '';
+        ins = sep + insText;
+        newPrefix = cur + sep;
+      }
+      replaceState.lastInsertTs = Date.now();
+      replaceState.prog = true;
+      const ok = insertTextIntoFocused(el, ins);
+      replaceState.prog = false;
+      if (ok) {
+        replaceState.prefix = newPrefix;
+        replaceState.lastEl = el;
+      }
+      console.info('[dsh-auto-sel:v5] sync replace=' + doReplace + ' ins=' + JSON.stringify(ins));
+      return ok;
     }
 
     // —— 撤销/重做（Cmd/Ctrl+Z、Cmd+Shift+Z / Ctrl+Y） ——

@@ -6,6 +6,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%E2%89%A51.91-blue)](https://code.visualstudio.com/)
 
+> **Fork notice (dsh-auto-selection 0.8.0):** This build is a fork of
+> [Fengze233/dsh-vscode](https://github.com/Fengze233/dsh-vscode) 0.5.4 (MIT © 2026 Fengze233),
+> extended with native **auto-add selection** (select code → reference lands in the DSH composer
+> automatically) and a native **replace mode** for the bridge. All upstream features are unchanged.
+> See "Auto-add selection" below and the CHANGELOG [0.8.0] entry for the change list.
+
 **English** | [中文](README.zh.md)
 
 ![DSH for VS Code](docs/screenshots/banner.png)
@@ -111,6 +117,52 @@ Everything the extension adds on top of the DSH web UI:
 ![Right-click a file in the Explorer → Add File to DSH Chat](docs/screenshots/context-menu-add-to-chat.png)
 
 *Right-click any file or folder → the path is inserted into the composer as a DSH `@` reference.*
+
+## ✂️ Auto-add selection (fork feature)
+
+Select code in the editor and the `@file: lines` reference lands in the DSH composer automatically — no right-click needed.
+
+### Three ways to trigger
+
+1. **Automatic (default)**: ~0.7 s after the selection settles (`dshAutoSelection.delayMs`).
+   **Only while the DSH panel is already open** (`dshAutoSelection.requirePanelOpen`, default true):
+   with the panel closed nothing happens — no panel is forced open.
+2. **Hotkey** `Ctrl+Alt+D` (`Cmd+Alt+D` on macOS): inserts immediately; opens the panel if needed (official behavior).
+3. **Command palette**: "DSH 自动添加: 将所选内容添加到 DSH 对话". Manual triggers bypass the panel gate.
+
+The status bar shows a "DSH 自动添加" toggle — click to pause/resume (settings unchanged; while paused the palette command still works, the hotkey is hidden).
+
+### What gets inserted
+
+The same DSH `@` reference as the official right-click menu, e.g. `@src/main.py: 10~25`
+(path relative to the workspace root + line range). It is a **file reference**, not a snapshot of the code; save unsaved changes (Ctrl+S) first.
+
+### Replace mode
+
+The bridge would otherwise only append references and consecutive selections pile up. This fork implements **replace mode** natively:
+
+- If you did **not** edit the composer since the last insertion → the new reference **replaces** the previous one;
+- If you **typed/deleted/pasted** → the new reference is **appended** (e.g. `@a.py: 1~2 analyze @b.py: 3~4`); your content is never overwritten;
+- With multiple fragments only the **last** one is replaced: `frag1 frag2` + select frag3 (not separated) → `frag1 frag3`;
+- Appending adds a separating space when the content ends with a non-whitespace character;
+- Replacements are undoable with Ctrl+Z; re-inserting the same reference is **idempotent**;
+- After DSH silently clears the composer on send, the next reference never resurrects the old prefix.
+
+Implementation: bridge-side "prefix invariant + two-phase select-all rewrite" (select the whole composer, wait ~150 ms for Lexical to sync the selection, then rewrite as "old prefix + new reference" — equivalent to replacing only the last reference); extension-side gating calls the panel provider directly. Webview troubleshooting logs are tagged `[dsh-auto-sel:v5]`; extension logs live in the "DSH 自动添加" output channel.
+
+### Settings
+
+| Setting | Default | Description |
+|---|---|---|
+| `dshAutoSelection.enabled` | `true` | Master switch for auto-add |
+| `dshAutoSelection.delayMs` | `700` | How long the selection must stay stable (ms) |
+| `dshAutoSelection.dedupeMs` | `3000` | Same file+selection is not re-inserted within this window (ms) |
+| `dshAutoSelection.showStatusBar` | `true` | Show the status-bar toggle |
+| `dshAutoSelection.requirePanelOpen` | `true` | Auto-insert only while the DSH panel is open (selections never force the panel open); manual triggers unaffected |
+
+### Migration (from the 0.7.x patch-era extension)
+
+**Uninstall the official `fengze233.dsh-vscode-panel` first, then install this extension** (identical view IDs — they cannot coexist). Reload the window afterwards; the bridge reinstalls itself to the native version via content check. The DSH Desktop app remains a prerequisite.
 
 ## 🆚 Browser tab vs. DSH in VS Code
 
@@ -288,7 +340,7 @@ Requirements: Node.js ≥ 22, VS Code ≥ 1.91.
 
 ```bash
 npm install
-npm run test          # 479 unit/integration tests (including real dsh web flows: service lifecycle, auth session)
+npm run test          # 494 unit/integration tests (including real dsh web flows: service lifecycle, auth session)
 npm run compile       # builds out/extension.js
 npm run watch         # watch build
 npm run typecheck     # type check

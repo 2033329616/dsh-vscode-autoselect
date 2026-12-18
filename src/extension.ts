@@ -19,6 +19,7 @@ import { snapshotStoreFor } from './bridge/changes-snapshots';
 import { StatusBarController } from './statusbar';
 import { resolveWorkspaceRoot } from './workspaceRoot';
 import { formatMentions, formatSelectionReference, type MentionTarget } from './chatMentions';
+import { registerAutoSelection } from './autoSelection';
 import { createUrlResolver, handshakeTimeoutMs, bridgeEvalDelayMs, classifyRemote, toLocalhostUrl } from './remote';
 import { createDshProxy, type DshProxy } from './service/proxy';
 import {
@@ -1100,6 +1101,16 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   const statusBar = new StatusBarController(manager);
+
+  // 选中自动添加（dsh-auto-selection 原生能力）：门控用官方 activeChatProvider，
+  // 插入复用官方 addSelectionToChat 本体（同进程，不再跨扩展调用命令）
+  context.subscriptions.push(
+    registerAutoSelection({
+      context,
+      getActiveChatProvider: activeChatProvider,
+      insertSelectionToChat: addSelectionToChat,
+    }),
+  );
 
   // 服务就绪后启动握手超时（若面板已打开）；并执行会话判定/兑换（自启自动、外部服务→登录引导页）
   manager.onChange((s) => {

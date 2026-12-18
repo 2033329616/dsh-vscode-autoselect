@@ -1,3 +1,20 @@
+## [0.8.0] - 2026-12-18
+
+### 整合（fork 自 Fengze233/dsh-vscode 0.5.4，MIT © 2026 Fengze233）
+
+- **选中自动添加原生化**（dsh-auto-selection 0.1–0.7 的补丁架构整合为单一扩展）：
+  新增 `src/autoSelection.ts`——选区监听/防抖/去重/in-flight 防护/面板门控（原生直接判定，
+  替代探测命令注入）/状态栏暂停开关/输出通道日志；手动触发（Ctrl+Alt+D / 命令面板）不门控。
+- **桥接替换模式原生化**：dsh-auto-selection v5 的「prefix 不变量 + 两阶段全选重写」移植进
+  `bridge-client/lib/client.js`（替换/追加/幂等/漂移中止语义不变），运行时文件补丁全部废弃。
+- 新增 `dshAutoSelection.*` 设置五项（enabled/delayMs/dedupeMs/showStatusBar/requirePanelOpen）；
+  上游 `dsh.*` 设置与全部功能不变。
+- 桥接包版本随插件版本统一为 0.8.0（上游「一同随包发布」约定，package.test.ts 守卫）。
+
+### 测试
+
+测试用例共 494 个；新增桥接替换模式状态机测试（SC1–SC8 + 产物冒烟）与自动选择纯逻辑/接线测试（去重/门控/配置钳制/in-flight/防抖清理）。
+
 ## [0.5.4] - 2026-12-15
 
 ### 新增

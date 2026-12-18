@@ -6,6 +6,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 [![VS Code](https://img.shields.io/badge/VS%20Code-%E2%89%A51.91-blue)](https://code.visualstudio.com/)
 
+> **Fork 声明（dsh-auto-selection 0.8.0）：** 本构建 fork 自
+> [Fengze233/dsh-vscode](https://github.com/Fengze233/dsh-vscode) 0.5.4（MIT © 2026 Fengze233），
+> 新增原生**选中自动添加**（框选代码 → 「@文件: 行号」引用自动进入 DSH 输入框）与桥接
+> **替换模式**原生实现。上游全部功能保持不变。改动清单见下方「选中自动添加」章节与 CHANGELOG [0.8.0]。
+
 [English](README.md) | **中文**
 
 ![DSH for VS Code](docs/screenshots/banner.zh.png)
@@ -114,6 +119,57 @@ npm run package        # 产出 dsh-vscode.vsix
 ![在资源管理器右键文件 → 将文件添加到 DSH 对话](docs/screenshots/context-menu-add-to-chat.png)
 
 *右键任意文件或文件夹 → 路径以 DSH 的 `@` 引用插入输入框。*
+
+## ✂️ 选中自动添加（fork 新增）
+
+在编辑器中**选中代码后自动**把「@文件: 行号」引用插入 DSH 对话输入框，免去右键菜单步骤。
+
+### 三种触发方式
+
+1. **自动（默认开启）**：选区稳定约 0.7 秒（`dshAutoSelection.delayMs`）后自动插入。
+   **仅在 DSH 面板已打开时生效**（`dshAutoSelection.requirePanelOpen`，默认 true）：
+   面板未打开时静默跳过，不会强制弹出面板。
+2. **快捷键** `Ctrl+Alt+D`（macOS `Cmd+Alt+D`）：立即插入；面板未打开时会打开面板（官方行为）。
+3. **命令面板**：「DSH 自动添加: 将所选内容添加到 DSH 对话」。手动触发不受面板门控限制。
+
+状态栏右侧有「DSH 自动添加」开关，点击可临时暂停/恢复（不修改设置；暂停期间命令面板命令仍可用，快捷键隐藏）。
+
+### 插入的内容
+
+与官方右键菜单相同，插入 DSH 的 @ 引用，例如 `@src/main.py: 10~25`
+（相对工作区根目录的文件路径 + 行号范围）。插入的是**文件引用**而非代码原文快照；
+未保存的修改请先保存（Ctrl+S）再添加。
+
+### 替换模式
+
+桥接默认只追加引用，连续框选会堆积。本 fork 原生实现「替换模式」，规则：
+
+- 上次插入之后**没有**手动编辑过输入框（没打字/删除/粘贴）→ 新引用**替换**上一条引用；
+- **手动输入或删除过** → 新引用**追加**在后面，多个片段共存（如 `@a.py: 1~2 请分析 @b.py: 3~4`），手动内容不会被覆盖；
+- 多片段时只替换**最后一个**：`片段1 片段2` + 再选片段3（不隔开）→ `片段1 片段3`；
+- 追加时若内容以非空白结尾，自动补一个空格，保证 @ 引用语法正确；
+- 替换可用输入框 Ctrl+Z 撤销；同一条引用重复插入是**幂等**的（不堆积）；
+- 发送后 DSH 静默清空输入框时，下一条引用不会复活旧前缀。
+
+实现：桥接侧「prefix 不变量 + 两阶段全选重写」（先把输入框整体设为选中，等 Lexical
+同步选区约 150ms 后整体写回「原有前缀 + 新引用」，等价于只替换最后一个引用）；
+扩展侧门控直接调用面板 provider 判定。webview 排查日志标记 `[dsh-auto-sel:v5]`，
+扩展日志在输出面板「DSH 自动添加」。
+
+### 设置项
+
+| 设置 | 默认值 | 说明 |
+|---|---|---|
+| `dshAutoSelection.enabled` | `true` | 自动添加总开关 |
+| `dshAutoSelection.delayMs` | `700` | 选区稳定多久后触发（毫秒） |
+| `dshAutoSelection.dedupeMs` | `3000` | 同一文件同一选区在此窗口内不重复插入（毫秒） |
+| `dshAutoSelection.showStatusBar` | `true` | 是否显示状态栏开关 |
+| `dshAutoSelection.requirePanelOpen` | `true` | 仅在 DSH 面板已打开时自动插入（框选不弹面板）；手动触发不受影响 |
+
+### 迁移（从 0.7.x 补丁版升级）
+
+**必须先卸载官方扩展 `fengze233.dsh-vscode-panel`，再安装本扩展**（两者 view ID 相同，不能共存）。
+安装后重载窗口；桥接会按内容校验自动重装为原生版本。DSH 桌面应用仍是前置条件。
 
 ## 🆚 浏览器标签页 vs VS Code 内
 
@@ -292,7 +348,7 @@ dsh web: http://127.0.0.1:3080/?token=<one-time token>
 
 ```bash
 npm install
-npm run test          # 479 个单元/集成测试（含真实 dsh web 全流程：服务生命周期、鉴权会话）
+npm run test          # 494 个单元/集成测试（含真实 dsh web 全流程：服务生命周期、鉴权会话）
 npm run compile       # 构建 out/extension.js
 npm run watch         # 监听构建
 npm run typecheck     # 类型检查

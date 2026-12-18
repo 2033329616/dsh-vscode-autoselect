@@ -35,3 +35,6 @@ dsh-imgcache-*
 
 # 嵌套 worktree 元数据（.agents/worktrees 等）：不随扩展打包
 .agents/**
+
+# 临时日志（构建/测试/打包输出）：不随扩展打包
+*.log

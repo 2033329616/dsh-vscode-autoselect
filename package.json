@@ -1,10 +1,10 @@
 {
-  "name": "dsh-vscode-panel",
-  "displayName": "DSH",
-  "description": "Use DeepSeek Harness (DSH) inside VS Code — embedded web UI, auto-start, one-time-token auth, and file/clipboard/image bridge.",
-  "version": "0.5.4",
+  "name": "dsh-auto-selection",
+  "displayName": "DSH 选中自动添加",
+  "description": "DSH panel embedded in VS Code (fork of Fengze233/dsh-vscode 0.5.4, MIT) + native auto-add: select code → auto-insert @file:lines reference into the DSH chat composer.",
+  "version": "0.8.0",
   "l10n": "./l10n",
-  "publisher": "Fengze233",
+  "publisher": "local",
   "icon": "assets/icon.png",
   "license": "MIT",
   "engines": {
@@ -182,6 +182,25 @@
         "title": "%dsh.cmd.addSelectionToChat.title%",
         "category": "DSH",
         "enablement": "editorHasSelection"
+      },
+      {
+        "command": "dshAutoSelection.addSelection",
+        "title": "将所选内容添加到 DSH 对话",
+        "category": "DSH 自动添加",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "dshAutoSelection.toggle",
+        "title": "暂停 / 恢复「选中自动添加到 DSH」",
+        "category": "DSH 自动添加"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "dshAutoSelection.addSelection",
+        "key": "ctrl+alt+d",
+        "mac": "cmd+alt+d",
+        "when": "editorHasSelection && !dshAutoSelectionPaused"
       }
     ],
     "menus": {
@@ -425,6 +444,35 @@
             "%dsh.config.language.zh%"
           ],
           "markdownDescription": "%dsh.config.language%"
+        },
+        "dshAutoSelection.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "总开关：选中代码并稳定后，自动把「@文件: 行号」引用插入 DSH 对话输入框（与 DSH 面板编辑器右键菜单的行为完全一致）。"
+        },
+        "dshAutoSelection.delayMs": {
+          "type": "number",
+          "default": 700,
+          "minimum": 100,
+          "maximum": 5000,
+          "markdownDescription": "选区稳定多久后触发插入（毫秒）。调大可以减少拖动选择过程中的误触发。"
+        },
+        "dshAutoSelection.dedupeMs": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 0,
+          "maximum": 60000,
+          "markdownDescription": "同一文件的同一选区在该时间窗口（毫秒）内不重复插入。"
+        },
+        "dshAutoSelection.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "在状态栏右侧显示开关，点击可临时暂停/恢复自动添加（不修改设置）。"
+        },
+        "dshAutoSelection.requirePanelOpen": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "仅在 DSH 面板已打开时自动插入：框选代码不再强制弹出面板（面板未打开时静默跳过）。手动触发（快捷键 Ctrl+Alt+D / 命令面板）不受影响，仍会打开面板并插入。面板可见性为原生直接判定。"
         }
       }
     }
@@ -461,5 +509,9 @@
   "homepage": "https://github.com/Fengze233/dsh-vscode#readme",
   "bugs": {
     "url": "https://github.com/Fengze233/dsh-vscode/issues"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "@vscode/vsce-sign": true
   }
 }
