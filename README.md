@@ -13,6 +13,7 @@
 > See "Auto-add selection" below and the CHANGELOG [0.8.0] entry for the change list.
 
 ## demo
+
 ![demo](https://github.com/user-attachments/assets/24895e06-89d2-42fb-be56-44ee98401518)
 
 
