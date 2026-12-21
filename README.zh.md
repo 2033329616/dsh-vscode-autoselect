@@ -11,6 +11,10 @@
 > 新增原生**选中自动添加**（框选代码 → 「@文件: 行号」引用自动进入 DSH 输入框）与桥接
 > **替换模式**原生实现。上游全部功能保持不变。改动清单见下方「选中自动添加」章节与 CHANGELOG [0.8.0]。
 
+## demo
+
+https://github.com/user-attachments/assets/24895e06-89d2-42fb-be56-44ee98401518
+
 [English](README.md) | **中文**
 
 ![DSH for VS Code](docs/screenshots/banner.zh.png)
